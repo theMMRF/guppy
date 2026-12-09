@@ -149,6 +149,7 @@ test('indices without the flag keep collection-wide access without a mapping loo
 test.each([
   [401, {}, 401], [403, {}, 403], [500, {}, 503], [200, 'not-json', 503], [200, [], 503],
   [200, { [RELEASED]: [{ service: 'guppy', method: 'read' }], [EMBARGOED]: [null] }, 503],
+  [200, { [RELEASED]: [{ service: 'guppy', method: 'read' }], [EMBARGOED]: [[]] }, 503],
 ])('a failed mapping lookup denies row-level queries (%s %j)', async (status, body, expected) => {
   allowMetadata();
   mapping(status, body);

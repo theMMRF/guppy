@@ -64,7 +64,7 @@ export async function getRowReadableResources(jwt) {
   const entries = mapping && typeof mapping === 'object' && !Array.isArray(mapping)
     ? Object.entries(mapping) : null;
   if (!entries || !entries.every(([, permissions]) => Array.isArray(permissions)
-    && permissions.every((p) => p && typeof p === 'object'))) {
+    && permissions.every((p) => p && typeof p === 'object' && !Array.isArray(p)))) {
     throw new CodedError(503, 'Authorization service unavailable');
   }
   return entries.filter(([, permissions]) => permissions.some(
