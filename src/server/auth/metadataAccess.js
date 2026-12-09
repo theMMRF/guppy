@@ -36,3 +36,35 @@ export default async function requireMetadataAccess(jwt) {
   }
   if (result.auth !== true) throw new CodedError(403, 'Metadata access denied');
 }
+
+// Resources the caller may read with Guppy, for indices whose rows carry the
+// project's Arborist path. Any failure denies access rather than returning
+// an empty or partial list.
+export async function getRowReadableResources(jwt) {
+  let response;
+  try {
+    response = await fetch(`${config.arboristEndpoint}/auth/mapping`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${jwt}` },
+      timeout: 10000,
+    });
+  } catch (err) {
+    throw new CodedError(503, 'Authorization service unavailable');
+  }
+  if (response.status === 401 || response.status === 403) {
+    throw new CodedError(response.status, 'Metadata access denied');
+  }
+  if (!response.ok) throw new CodedError(503, 'Authorization service unavailable');
+  let mapping;
+  try {
+    mapping = await response.json();
+  } catch (err) {
+    throw new CodedError(503, 'Authorization service unavailable');
+  }
+  if (!mapping || typeof mapping !== 'object' || Array.isArray(mapping)) {
+    throw new CodedError(503, 'Authorization service unavailable');
+  }
+  return Object.keys(mapping).filter((resource) => Array.isArray(mapping[resource])
+    && mapping[resource].some((permission) => ['guppy', '*'].includes(permission.service)
+      && ['read', '*'].includes(permission.method)));
+}

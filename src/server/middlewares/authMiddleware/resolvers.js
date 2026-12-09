@@ -1,7 +1,7 @@
 import log from '../../logger';
 import config from '../../config';
 
-const authMWResolver = async (resolve, root, args, context, info) => {
+const authMWResolver = (esIndex) => async (resolve, root, args, context, info) => {
   const { authHelper } = context;
 
   // if mock arborist endpoint, just skip auth middleware
@@ -14,7 +14,7 @@ const authMWResolver = async (resolve, root, args, context, info) => {
 
   // asking arborist for auth resource list, and add to filter args
   const parsedFilter = args.filter;
-  const appliedFilter = await authHelper.applyAccessibleFilter(parsedFilter);
+  const appliedFilter = await authHelper.applyAccessibleFilter(parsedFilter, esIndex);
   const newArgs = {
     ...args,
     filter: appliedFilter,

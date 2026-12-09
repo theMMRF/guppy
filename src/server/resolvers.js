@@ -90,7 +90,7 @@ const numericHistogramResolver = async (parent, args, context) => {
     rangeStart, rangeEnd, rangeStep, binCount,
   } = args;
   const { authHelper } = context;
-  const defaultAuthFilter = await authHelper.getDefaultFilter(accessibility);
+  const defaultAuthFilter = await authHelper.getDefaultFilter(accessibility, esIndex);
   log.debug('[resolver.numericHistogramResolver] args', args);
 
   return esInstance.numericAggregation({
@@ -129,7 +129,7 @@ const textHistogramResolver = async (parent, args, context, info) => {
     queryPath = path.split('.').slice(2).join('.');
   }
   const { authHelper } = context;
-  const defaultAuthFilter = await authHelper.getDefaultFilter(accessibility);
+  const defaultAuthFilter = await authHelper.getDefaultFilter(accessibility, esIndex);
   return esInstance.textAggregation({
     esIndex,
     esType,
@@ -162,7 +162,7 @@ const cardinalityResolver = async (parent, args, context) => {
   // Align behavior with other resolvers: compute defaultAuthFilter from accessibility if not provided
   let defaultAuthFilter = parentDefaultAuthFilter;
   if (!defaultAuthFilter && context && context.authHelper && typeof context.authHelper.getDefaultFilter === 'function') {
-    defaultAuthFilter = await context.authHelper.getDefaultFilter(accessibility);
+    defaultAuthFilter = await context.authHelper.getDefaultFilter(accessibility, esIndex);
   }
 
   return esAggregator.textCardinalityCount(

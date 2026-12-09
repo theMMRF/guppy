@@ -8,7 +8,14 @@ import {
   checkIfUserCanRefreshServer,
 } from './utils';
 import config from '../config';
-import requireMetadataAccess from './metadataAccess';
+import CodedError from '../utils/error';
+import requireMetadataAccess, { getRowReadableResources } from './metadataAccess';
+
+// Indices whose rows are also filtered by `auth_resource_path` in collection mode
+// (index config `row_level_auth: true`).
+const isRowLevelIndex = (esIndex) => config.esConfig.indices.some(
+  (item) => item.index === esIndex && item.row_level_auth === true,
+);
 
 export class AuthHelper {
   constructor(jwt) {
@@ -22,6 +29,9 @@ export class AuthHelper {
       this._accessibleResourceList = [config.metadataAuthResource];
       this._unaccessibleResourceList = [];
       this._canRefresh = false; // use a rolling restart in collection-wide mode
+      if (config.esConfig.indices.some((item) => item.row_level_auth === true)) {
+        this._rowReadableResources = await getRowReadableResources(this._jwt);
+      }
       return;
     }
     try {
@@ -75,8 +85,21 @@ export class AuthHelper {
     return outOfScopeResourceList;
   }
 
-  applyAccessibleFilter(filter) {
-    if (config.metadataAuthResource && this._metadataAuthorized === true) return filter;
+  // Rows of a row-level index the caller may read, in collection mode.
+  rowLevelFilter(esIndex) {
+    if (!(config.metadataAuthResource && this._metadataAuthorized === true)) return undefined;
+    if (!isRowLevelIndex(esIndex)) return undefined;
+    if (!Array.isArray(this._rowReadableResources)) {
+      throw new CodedError(503, 'Authorization service unavailable');
+    }
+    return buildFilterWithResourceList(this._rowReadableResources);
+  }
+
+  applyAccessibleFilter(filter, esIndex) {
+    if (config.metadataAuthResource && this._metadataAuthorized === true) {
+      const rowFilter = this.rowLevelFilter(esIndex);
+      return rowFilter ? addTwoFilters(filter, rowFilter) : filter;
+    }
     const accessiblePart = buildFilterWithResourceList(this._accessibleResourceList);
     const appliedFilter = addTwoFilters(filter, accessiblePart);
     return appliedFilter;
@@ -91,7 +114,14 @@ export class AuthHelper {
     return appliedFilter;
   }
 
-  getDefaultFilter(accessibility) {
+  getDefaultFilter(accessibility, esIndex) {
+    // Aggregations fall back to this filter when they drop the clause on their
+    // own field (filterSelf: false), so a row-level index always keeps its rows
+    // filtered here, whatever the accessibility argument.
+    const rowFilter = this.rowLevelFilter(esIndex);
+    if (rowFilter) {
+      return accessibility === 'unaccessible' ? this.applyUnaccessibleFilter() : rowFilter;
+    }
     if (accessibility === 'all') {
       return {};
     }
