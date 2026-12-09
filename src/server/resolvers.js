@@ -1,10 +1,27 @@
 import GraphQLJSON from 'graphql-type-json';
+import { GraphQLError } from 'graphql';
 import { parseResolveInfo } from 'graphql-parse-resolve-info';
 import _ from 'lodash';
 import log from './logger';
 import { buildNestedFieldMapping, filterFieldMapping, firstLetterUpperCase } from './utils/utils';
 import { esFieldNumericTextTypeMapping, NumericTextTypeTypeEnum } from './es/const';
 import * as esAggregator from './es/aggs';
+import CodedError from './utils/error';
+
+// Row-level indices only see the caller's readable projects (see authHelper).
+const rowFilter = async (context, filter, esIndex) => {
+  try {
+    return await context.authHelper.applyRowFilter(filter, esIndex);
+  } catch (err) {
+    if (!(err instanceof CodedError)) throw err;
+    throw new GraphQLError('Metadata authorization failed', {
+      extensions: {
+        code: { 401: 'UNAUTHENTICATED', 403: 'FORBIDDEN' }[err.code] || 'SERVICE_UNAVAILABLE',
+        http: { status: err.code },
+      },
+    });
+  }
+};
 
 /**
  * This is for getting raw data, by specific es index and es type
@@ -12,11 +29,16 @@ import * as esAggregator from './es/aggs';
  * @param {string} esIndex
  * @param {string} esType
  */
-const typeQueryResolver = (esInstance, esIndex, esType) => (parent, args, context, resolveInfo) => {
+const typeQueryResolver = (esInstance, esIndex, esType) => async (
+  parent,
+  args,
+  context,
+  resolveInfo,
+) => {
   const {
     offset, first, sort, format,
   } = args;
-  const filter = context.authHelper.applyRowFilter(args.filter, esIndex);
+  const filter = await rowFilter(context, args.filter, esIndex);
   const fields = parseResolveInfo(resolveInfo);
   return esInstance.getData({
     esIndex, esType, fields, filter, sort, offset, size: first, format,
@@ -30,7 +52,7 @@ const typeQueryResolver = (esInstance, esIndex, esType) => (parent, args, contex
  * @param {string} esIndex
  * @param {string} esType
  */
-const typeAggsQueryResolver = (esInstance, esIndex, esType) => (parent, args, context) => {
+const typeAggsQueryResolver = (esInstance, esIndex, esType) => async (parent, args, context) => {
   const {
     filterSelf, nestedAggFields, needEncryptAgg, accessibility,
   } = args;
@@ -38,7 +60,7 @@ const typeAggsQueryResolver = (esInstance, esIndex, esType) => (parent, args, co
   return {
     // Every aggregation below reads this filter, so row-level indices are
     // limited here. getFilterObj never drops the row clause (filterSelf).
-    filter: context.authHelper.applyRowFilter(args.filter, esIndex),
+    filter: await rowFilter(context, args.filter, esIndex),
     filterSelf,
     esInstance,
     esIndex,

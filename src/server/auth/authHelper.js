@@ -23,9 +23,6 @@ export class AuthHelper {
       this._accessibleResourceList = [config.metadataAuthResource];
       this._unaccessibleResourceList = [];
       this._canRefresh = false; // use a rolling restart in collection-wide mode
-      if (config.esConfig.indices.some((item) => item.row_level_auth === true)) {
-        this._rowReadableResources = await getRowReadableResources(this._jwt);
-      }
       return;
     }
     try {
@@ -81,12 +78,17 @@ export class AuthHelper {
 
   // In collection mode, limits a row-level index to rows the caller may read.
   // Applied where each index queries ES, not in the stitched-schema middleware.
-  applyRowFilter(filter, esIndex) {
+  // The mapping is fetched once per request, on first use by a row-level index.
+  async applyRowFilter(filter, esIndex) {
     if (!config.metadataAuthResource || !isRowLevelIndex(esIndex)) return filter;
-    if (this._metadataAuthorized !== true || !Array.isArray(this._rowReadableResources)) {
+    if (this._metadataAuthorized !== true) {
       throw new CodedError(503, 'Authorization service unavailable');
     }
-    return addTwoFilters(filter, buildFilterWithResourceList(this._rowReadableResources));
+    if (!this._rowReadableResources) {
+      this._rowReadableResources = getRowReadableResources(this._jwt);
+    }
+    const resources = await this._rowReadableResources;
+    return addTwoFilters(filter, buildFilterWithResourceList(resources));
   }
 
   applyAccessibleFilter(filter) {

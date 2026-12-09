@@ -28,7 +28,7 @@ const downloadRouter = async (req, res, next) => {
      */
     switch (tierAccessLevel) {
       case 'private': {
-        appliedFilter = authHelper.applyRowFilter(
+        appliedFilter = await authHelper.applyRowFilter(
           authHelper.applyAccessibleFilter(filter),
           esIndexConfig.index,
         );

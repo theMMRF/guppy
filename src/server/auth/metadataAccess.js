@@ -61,10 +61,13 @@ export async function getRowReadableResources(jwt) {
   } catch (err) {
     throw new CodedError(503, 'Authorization service unavailable');
   }
-  if (!mapping || typeof mapping !== 'object' || Array.isArray(mapping)) {
+  const entries = mapping && typeof mapping === 'object' && !Array.isArray(mapping)
+    ? Object.entries(mapping) : null;
+  if (!entries || !entries.every(([, permissions]) => Array.isArray(permissions)
+    && permissions.every((p) => p && typeof p === 'object'))) {
     throw new CodedError(503, 'Authorization service unavailable');
   }
-  return Object.keys(mapping).filter((resource) => Array.isArray(mapping[resource])
-    && mapping[resource].some((permission) => ['guppy', '*'].includes(permission.service)
-      && ['read', '*'].includes(permission.method)));
+  return entries.filter(([, permissions]) => permissions.some(
+    (p) => ['guppy', '*'].includes(p.service) && ['read', '*'].includes(p.method),
+  )).map(([resource]) => resource);
 }

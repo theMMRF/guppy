@@ -135,18 +135,27 @@ test('every cohort builder query on a row-level index only reaches readable proj
   });
 });
 
-test('indices without the flag keep collection-wide access', async () => {
-  await run('{ GeneCentric_gene_centric { gene_id } }');
+test('indices without the flag keep collection-wide access without a mapping lookup', async () => {
+  allowMetadata();
+  const lookup = mapping(500, {});
+  const authHelper = await getAuthHelperInstance('approved');
+  const result = await graphql({ schema, source: '{ GeneCentric_gene_centric { gene_id } }', contextValue: { authHelper } });
+  expect(result.errors).toBeUndefined();
+  expect(lookup.isDone()).toBe(false);
   expect(bodies).toHaveLength(1);
   expect(JSON.stringify(bodies)).not.toContain('auth_resource_path');
 });
 
 test.each([
   [401, {}, 401], [403, {}, 403], [500, {}, 503], [200, 'not-json', 503], [200, [], 503],
-])('a failed mapping lookup denies access (%s)', async (status, body, expected) => {
+  [200, { [RELEASED]: [{ service: 'guppy', method: 'read' }], [EMBARGOED]: [null] }, 503],
+])('a failed mapping lookup denies row-level queries (%s %j)', async (status, body, expected) => {
   allowMetadata();
   mapping(status, body);
-  await expect(getAuthHelperInstance('token')).rejects.toMatchObject({ code: expected });
+  const authHelper = await getAuthHelperInstance('token');
+  const result = await graphql({ schema, source: '{ CaseCentric_case_centric { case_id } }', contextValue: { authHelper } });
+  expect(result.errors[0].extensions.http.status).toBe(expected);
+  expect(bodies).toHaveLength(0);
 });
 
 test('download filters rows of a row-level index', async () => {
