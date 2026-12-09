@@ -1,5 +1,5 @@
 import _ from 'lodash';
-import { addTwoFilters } from '../utils/utils';
+import { addTwoFilters, isRowLevelIndex } from '../utils/utils';
 import log from '../logger';
 import {
   getRequestResourceListFromFilter,
@@ -10,12 +10,6 @@ import {
 import config from '../config';
 import CodedError from '../utils/error';
 import requireMetadataAccess, { getRowReadableResources } from './metadataAccess';
-
-// Indices whose rows are also filtered by `auth_resource_path` in collection mode
-// (index config `row_level_auth: true`).
-const isRowLevelIndex = (esIndex) => config.esConfig.indices.some(
-  (item) => item.index === esIndex && item.row_level_auth === true,
-);
 
 export class AuthHelper {
   constructor(jwt) {
@@ -85,21 +79,18 @@ export class AuthHelper {
     return outOfScopeResourceList;
   }
 
-  // Rows of a row-level index the caller may read, in collection mode.
-  rowLevelFilter(esIndex) {
-    if (!(config.metadataAuthResource && this._metadataAuthorized === true)) return undefined;
-    if (!isRowLevelIndex(esIndex)) return undefined;
-    if (!Array.isArray(this._rowReadableResources)) {
+  // In collection mode, limits a row-level index to rows the caller may read.
+  // Applied where each index queries ES, not in the stitched-schema middleware.
+  applyRowFilter(filter, esIndex) {
+    if (!config.metadataAuthResource || !isRowLevelIndex(esIndex)) return filter;
+    if (this._metadataAuthorized !== true || !Array.isArray(this._rowReadableResources)) {
       throw new CodedError(503, 'Authorization service unavailable');
     }
-    return buildFilterWithResourceList(this._rowReadableResources);
+    return addTwoFilters(filter, buildFilterWithResourceList(this._rowReadableResources));
   }
 
-  applyAccessibleFilter(filter, esIndex) {
-    if (config.metadataAuthResource && this._metadataAuthorized === true) {
-      const rowFilter = this.rowLevelFilter(esIndex);
-      return rowFilter ? addTwoFilters(filter, rowFilter) : filter;
-    }
+  applyAccessibleFilter(filter) {
+    if (config.metadataAuthResource && this._metadataAuthorized === true) return filter;
     const accessiblePart = buildFilterWithResourceList(this._accessibleResourceList);
     const appliedFilter = addTwoFilters(filter, accessiblePart);
     return appliedFilter;
@@ -114,14 +105,7 @@ export class AuthHelper {
     return appliedFilter;
   }
 
-  getDefaultFilter(accessibility, esIndex) {
-    // Aggregations fall back to this filter when they drop the clause on their
-    // own field (filterSelf: false), so a row-level index always keeps its rows
-    // filtered here, whatever the accessibility argument.
-    const rowFilter = this.rowLevelFilter(esIndex);
-    if (rowFilter) {
-      return accessibility === 'unaccessible' ? this.applyUnaccessibleFilter() : rowFilter;
-    }
+  getDefaultFilter(accessibility) {
     if (accessibility === 'all') {
       return {};
     }

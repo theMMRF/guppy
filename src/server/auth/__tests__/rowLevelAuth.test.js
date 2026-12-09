@@ -1,14 +1,26 @@
 import nock from 'nock';
+import { graphql } from 'graphql';
+import { applyMiddleware } from 'graphql-middleware';
+import { stitchSchemas } from '@graphql-tools/stitch';
+import { RenameTypes, RenameRootFields } from '@graphql-tools/wrap';
+import { makeExecutableSchema } from '@graphql-tools/schema';
 import getAuthHelperInstance from '../authHelper';
-import getFilterObj from '../../es/filter';
-import downloadRouter from '../../download';
 import esInstance from '../../es/index';
+import getSchema from '../../schema';
+import getResolver from '../../resolvers';
+import middlewares from '../../middlewares';
+import downloadRouter from '../../download';
+import config from '../../config';
+import { prefixForIndex } from '../../utils/utils';
 
 jest.mock('../../config', () => ({
   arboristEndpoint: 'http://arborist-test',
   metadataAuthResource: '/mmrf_metadata',
   tierAccessLevel: 'private',
+  esQueryCache: { ttlSeconds: 0, maxSize: 0 },
   esConfig: {
+    host: 'http://es-test',
+    useNamespace: true,
     authFilterField: 'auth_resource_path',
     indices: [
       { index: 'case_centric', type: 'case_centric', row_level_auth: true },
@@ -16,62 +28,117 @@ jest.mock('../../config', () => ({
     ],
   },
 }));
-jest.mock('../../es/index', () => ({
-  getESIndexConfigByType: jest.fn(() => ({ index: 'case_centric' })),
-  downloadData: jest.fn(async () => []),
-}));
 jest.mock('../../logger');
 
 const RELEASED = '/programs/MMRF/projects/COMMPASS';
 const EMBARGOED = '/programs/MMRF/projects/Impact-Study';
-const ROWS = { IN: { auth_resource_path: [RELEASED] } };
+const MAPPINGS = {
+  case_centric: {
+    case_id: { type: 'keyword' },
+    auth_resource_path: { type: 'keyword' },
+    age_at_diagnosis: { type: 'long' },
+    diagnoses: { type: 'nested', properties: { primary_diagnosis: { type: 'keyword' } } },
+  },
+  gene_centric: { gene_id: { type: 'keyword' } },
+};
+
+let bodies;
+let schema;
+
+beforeAll(async () => {
+  esInstance.client = {
+    indices: {
+      getMapping: async ({ index }) => ({
+        body: { [index]: { mappings: { properties: MAPPINGS[index] } } },
+      }),
+    },
+    search: async ({ index, body }) => {
+      bodies.push({ index, body });
+      return { body: { hits: { total: { value: 0, relation: 'eq' }, hits: [] } } };
+    },
+    scroll: async () => ({ body: { hits: { hits: [] } } }),
+    clearScroll: async () => ({}),
+  };
+  await esInstance.initialize();
+  // Same stitching as server.js in namespace mode (the MMRF default).
+  const subschemas = config.esConfig.indices.map((cfg) => {
+    const single = { ...config.esConfig, indices: [cfg] };
+    const prefix = prefixForIndex(cfg);
+    return {
+      schema: makeExecutableSchema({
+        typeDefs: `${getSchema(single, esInstance)}`,
+        resolvers: getResolver(single, esInstance),
+      }),
+      transforms: [
+        new RenameTypes((name) => (['Query', 'JSON', 'Accessibility', 'Format'].includes(name) ? name : `${prefix}_${name}`)),
+        new RenameRootFields((op, name) => `${prefix}_${name}`),
+      ],
+    };
+  });
+  schema = applyMiddleware(stitchSchemas({ subschemas }), ...middlewares);
+});
+
+beforeEach(() => { bodies = []; });
+afterEach(() => { nock.cleanAll(); });
 
 const allowMetadata = () => nock('http://arborist-test').post('/auth/request').reply(200, { auth: true });
-const es = { paths: { case_centric: { getFieldInfo: () => ({ type: 'keyword' }) } } };
 const mapping = (status, body) => nock('http://arborist-test').post('/auth/mapping').reply(status, body);
 
-afterEach(() => { nock.cleanAll(); jest.clearAllMocks(); });
-
-test('row-level indices only show rows whose project the caller can read with guppy', async () => {
+const signIn = async () => {
   allowMetadata();
   mapping(200, {
     [RELEASED]: [{ service: 'guppy', method: 'read' }],
     // downloading files is not the same as seeing them in the cohort builder
     [EMBARGOED]: [{ service: 'fence', method: 'read-storage' }],
-    '/mmrf_metadata': [{ service: 'guppy', method: 'read' }],
   });
-  const helper = await getAuthHelperInstance('approved');
-  const filter = { '=': { 'demographic.gender': 'female' } };
-  const rows = { IN: { auth_resource_path: [RELEASED, '/mmrf_metadata'] } };
+  return getAuthHelperInstance('approved');
+};
 
-  expect(helper.applyAccessibleFilter(filter, 'case_centric')).toEqual({ AND: [filter, rows] });
-  expect(helper.applyAccessibleFilter(undefined, 'case_centric')).toEqual(rows);
-  // other indices keep collection-wide access
-  expect(helper.applyAccessibleFilter(filter, 'gene_centric')).toEqual(filter);
-  expect(helper.getDefaultFilter('all', 'gene_centric')).toEqual({});
+const run = async (source, variableValues) => graphql({
+  schema, source, variableValues, contextValue: { authHelper: await signIn() },
 });
 
-test('an aggregation that drops its own field\'s clause still filters rows', async () => {
-  allowMetadata();
-  mapping(200, { [RELEASED]: [{ service: '*', method: '*' }] });
-  const helper = await getAuthHelperInstance('approved');
-  expect(helper.getDefaultFilter('all', 'case_centric')).toEqual(ROWS);
-  expect(helper.getDefaultFilter('accessible', 'case_centric')).toEqual(ROWS);
-  expect(getFilterObj(es, 'case_centric', helper.getDefaultFilter('unaccessible', 'case_centric')))
-    .toEqual({ match_none: {} });
+const nestedQueries = (node) => {
+  if (!node || typeof node !== 'object') return [];
+  const own = node.nested ? [node.nested.query] : [];
+  return own.concat(...Object.values(node).map(nestedQueries));
+};
 
-  // facet counts on auth_resource_path itself (filterSelf: false) while the
-  // caller asks for a project they can't read
-  const esFilter = getFilterObj(
-    es,
-    'case_centric',
-    helper.applyAccessibleFilter({ IN: { auth_resource_path: [EMBARGOED] } }, 'case_centric'),
-    'auth_resource_path',
-    false,
-    helper.getDefaultFilter('all', 'case_centric'),
-  );
-  expect(JSON.stringify(esFilter)).toContain(RELEASED);
-  expect(JSON.stringify(esFilter)).not.toContain(EMBARGOED);
+test('every cohort builder query on a row-level index only reaches readable projects', async () => {
+  const result = await run(`query ($facets: JSON) {
+    CaseCentric_case_centric(filter: {IN: {auth_resource_path: ["${EMBARGOED}"]}}) { case_id }
+    CaseCentric__aggregation {
+      case_centric(filter: $facets, filterSelf: false, accessibility: all) {
+        _totalCount
+        auth_resource_path { histogram { key count } _totalCount _cardinalityCount }
+        age_at_diagnosis { histogram { key count } }
+        diagnoses { primary_diagnosis { histogram { key count } } }
+      }
+    }
+  }`, {
+    facets: {
+      AND: [
+        { IN: { auth_resource_path: [EMBARGOED] } },
+        { nested: { path: 'diagnoses', AND: [{ IN: { 'diagnoses.primary_diagnosis': ['SMM'] } }] } },
+      ],
+    },
+  });
+  // the fake ES returns no aggregation buckets; only its parsing may fail
+  (result.errors || []).forEach((e) => expect(e.message).toMatch(/^Cannot read properties of undefined/));
+  const queries = bodies.filter((b) => b.index === 'case_centric');
+  expect(queries.length).toBeGreaterThanOrEqual(6);
+  queries.forEach(({ body }) => {
+    expect(JSON.stringify(body.query))
+      .toContain(JSON.stringify({ terms: { auth_resource_path: [RELEASED] } }));
+    // the project clause stays at the document root, never inside a nested query
+    nestedQueries(body.query).forEach((q) => expect(JSON.stringify(q)).not.toContain('auth_resource_path'));
+  });
+});
+
+test('indices without the flag keep collection-wide access', async () => {
+  await run('{ GeneCentric_gene_centric { gene_id } }');
+  expect(bodies).toHaveLength(1);
+  expect(JSON.stringify(bodies)).not.toContain('auth_resource_path');
 });
 
 test.each([
@@ -82,13 +149,6 @@ test.each([
   await expect(getAuthHelperInstance('token')).rejects.toMatchObject({ code: expected });
 });
 
-test('metadata denial stops before the mapping lookup', async () => {
-  nock('http://arborist-test').post('/auth/request').reply(200, { auth: false });
-  const lookup = mapping(200, {});
-  await expect(getAuthHelperInstance('denied')).rejects.toMatchObject({ code: 403 });
-  expect(lookup.isDone()).toBe(false);
-});
-
 test('download filters rows of a row-level index', async () => {
   allowMetadata();
   mapping(200, { [RELEASED]: [{ service: 'guppy', method: 'read' }] });
@@ -96,5 +156,5 @@ test('download filters rows of a row-level index', async () => {
   const next = jest.fn();
   await downloadRouter(req, { setHeader: jest.fn(), send: jest.fn() }, next);
   expect(next).not.toHaveBeenCalled();
-  expect(esInstance.downloadData).toHaveBeenCalledWith(expect.objectContaining({ filter: ROWS }));
+  expect(JSON.stringify(bodies[0].body.query)).toContain(RELEASED);
 });

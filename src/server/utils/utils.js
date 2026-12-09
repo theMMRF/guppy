@@ -154,3 +154,9 @@ export const filterFieldMapping = (fieldArray) => (parent, args) => {
 // set the prefix for each index schema
 // e.g., 'file' -> 'File', 'case_centric' -> 'CaseCentric'
 export const prefixForIndex = (cfg) => cfg.type.replace(/(^|[_-])(\w)/g, (_, __, c) => c.toUpperCase());
+
+// Indices whose rows are filtered by the caller's readable projects in
+// collection mode (index config `row_level_auth: true`).
+export const isRowLevelIndex = (esIndex) => config.esConfig.indices.some(
+  (item) => item.index === esIndex && item.row_level_auth === true,
+);

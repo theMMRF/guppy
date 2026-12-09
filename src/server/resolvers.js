@@ -14,8 +14,9 @@ import * as esAggregator from './es/aggs';
  */
 const typeQueryResolver = (esInstance, esIndex, esType) => (parent, args, context, resolveInfo) => {
   const {
-    offset, first, filter, sort, format,
+    offset, first, sort, format,
   } = args;
+  const filter = context.authHelper.applyRowFilter(args.filter, esIndex);
   const fields = parseResolveInfo(resolveInfo);
   return esInstance.getData({
     esIndex, esType, fields, filter, sort, offset, size: first, format,
@@ -29,13 +30,15 @@ const typeQueryResolver = (esInstance, esIndex, esType) => (parent, args, contex
  * @param {string} esIndex
  * @param {string} esType
  */
-const typeAggsQueryResolver = (esInstance, esIndex, esType) => (parent, args) => {
+const typeAggsQueryResolver = (esInstance, esIndex, esType) => (parent, args, context) => {
   const {
-    filter, filterSelf, nestedAggFields, needEncryptAgg, accessibility,
+    filterSelf, nestedAggFields, needEncryptAgg, accessibility,
   } = args;
   log.debug('[resolver.typeAggsQueryResolver] args', args);
   return {
-    filter,
+    // Every aggregation below reads this filter, so row-level indices are
+    // limited here. getFilterObj never drops the row clause (filterSelf).
+    filter: context.authHelper.applyRowFilter(args.filter, esIndex),
     filterSelf,
     esInstance,
     esIndex,
@@ -90,7 +93,7 @@ const numericHistogramResolver = async (parent, args, context) => {
     rangeStart, rangeEnd, rangeStep, binCount,
   } = args;
   const { authHelper } = context;
-  const defaultAuthFilter = await authHelper.getDefaultFilter(accessibility, esIndex);
+  const defaultAuthFilter = await authHelper.getDefaultFilter(accessibility);
   log.debug('[resolver.numericHistogramResolver] args', args);
 
   return esInstance.numericAggregation({
@@ -129,7 +132,7 @@ const textHistogramResolver = async (parent, args, context, info) => {
     queryPath = path.split('.').slice(2).join('.');
   }
   const { authHelper } = context;
-  const defaultAuthFilter = await authHelper.getDefaultFilter(accessibility, esIndex);
+  const defaultAuthFilter = await authHelper.getDefaultFilter(accessibility);
   return esInstance.textAggregation({
     esIndex,
     esType,
@@ -162,7 +165,7 @@ const cardinalityResolver = async (parent, args, context) => {
   // Align behavior with other resolvers: compute defaultAuthFilter from accessibility if not provided
   let defaultAuthFilter = parentDefaultAuthFilter;
   if (!defaultAuthFilter && context && context.authHelper && typeof context.authHelper.getDefaultFilter === 'function') {
-    defaultAuthFilter = await context.authHelper.getDefaultFilter(accessibility, esIndex);
+    defaultAuthFilter = await context.authHelper.getDefaultFilter(accessibility);
   }
 
   return esAggregator.textCardinalityCount(

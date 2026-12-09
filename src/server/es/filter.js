@@ -2,6 +2,7 @@ import _ from 'lodash';
 import { GraphQLError } from 'graphql';
 import { esFieldNumericTextTypeMapping, NumericTextTypeTypeEnum } from './const';
 import config from '../config';
+import { isRowLevelIndex } from '../utils/utils';
 
 // const fromPathToNode = (esInstance, esIndex, path) => {
 //   let node = esInstance.fieldTypes[esIndex];
@@ -428,9 +429,11 @@ const getFilterObj = (
       && graphqlFilterObj[topLevelOp][field].length === 0) {
       return { match_none: {} };
     }
-    if ((aggsField === field || field.includes(aggsField)) && !filterSelf) {
+    if ((aggsField === field || field.includes(aggsField)) && !filterSelf
+      && !(field === config.esConfig.authFilterField && isRowLevelIndex(esIndex))) {
       // if `filterSelf` flag is false, should not filter the target field itself,
-      // instead, only apply an auth filter if exists
+      // instead, only apply an auth filter if exists. A row-level index's
+      // project clause is never dropped.
       return getFilterObj(esInstance, esIndex, defaultAuthFilter);
     }
     const value = graphqlFilterObj[topLevelOp][field];

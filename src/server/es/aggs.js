@@ -378,7 +378,6 @@ export const numericHistogramWithFixedRangeStep = async (
       field,
       filterSelf,
       defaultAuthFilter,
-      nestedAggFields,
     );
   }
   queryBody.query = appendAdditionalRangeQuery(field, nestedPath, queryBody.query, rangeStart, rangeEnd);
