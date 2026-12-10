@@ -87,7 +87,7 @@ const mockResourcePath = () => {
   };
   nock(config.esConfig.host)
     .persist()
-    .post(/_search$/, queryResource)
+    .post(/_search(\?.*)?$/, queryResource)
     .reply(200, fakeResource);
 
   // with filter of internal resource
@@ -144,7 +144,7 @@ const mockResourcePath = () => {
   };
   nock(config.esConfig.host)
     .persist()
-    .post(/_search$/, queryResourceWithFilter1)
+    .post(/_search(\?.*)?$/, queryResourceWithFilter1)
     .reply(200, fakeResourceWithFilter1);
 
   // with filter of external resource
@@ -201,7 +201,7 @@ const mockResourcePath = () => {
   };
   nock(config.esConfig.host)
     .persist()
-    .post(/_search$/, queryResourceWithFilter2)
+    .post(/_search(\?.*)?$/, queryResourceWithFilter2)
     .reply(200, fakeResourceWithFilter2);
 };
 
@@ -423,7 +423,7 @@ const mockArrayConfig = () => {
   };
   nock(config.esConfig.host)
     .persist()
-    .post(/gen3-dev-config\/_search$/, arrayConfigQuery)
+    .post(/gen3-dev-config\/_search(\?.*)?$/, arrayConfigQuery)
     .reply(200, fakeArrayConfig);
 };
 

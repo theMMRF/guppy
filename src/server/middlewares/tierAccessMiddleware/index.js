@@ -30,10 +30,14 @@ if (config.esConfig.useNamespace) {
     tierAccessMiddleware[`${prefix}_HistogramForNumber`] = {
       histogram: hideNumberResolver(false),
       asTextHistogram: hideNumberResolver(false),
+      _totalCount: hideNumberResolver(true),
+      _cardinalityCount: hideNumberResolver(true),
     };
     tierAccessMiddleware[`${prefix}_HistogramForString`] = {
       histogram: hideNumberResolver(false),
       asTextHistogram: hideNumberResolver(false),
+      _totalCount: hideNumberResolver(true),
+      _cardinalityCount: hideNumberResolver(true),
     };
   });
 } else {
@@ -65,10 +69,14 @@ if (config.esConfig.useNamespace) {
   tierAccessMiddleware.HistogramForNumber = {
     histogram: hideNumberResolver(false),
     asTextHistogram: hideNumberResolver(false),
+    _totalCount: hideNumberResolver(true),
+    _cardinalityCount: hideNumberResolver(true),
   };
   tierAccessMiddleware.HistogramForString = {
     histogram: hideNumberResolver(false),
     asTextHistogram: hideNumberResolver(false),
+    _totalCount: hideNumberResolver(true),
+    _cardinalityCount: hideNumberResolver(true),
   };
   Object.keys(totalCountTypeMapping).forEach((key) => {
     tierAccessMiddleware[key] = totalCountTypeMapping[key];

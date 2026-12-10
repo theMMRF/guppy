@@ -75,20 +75,28 @@ if (atLeastOneIndexIsRegularAccess) {
         perIndexTierAccessMiddleware[`${prefix}_RegularAccessHistogramForNumber`] = {
           histogram: hideNumberResolver(false),
           asTextHistogram: hideNumberResolver(false),
+          _totalCount: hideNumberResolver(true),
+          _cardinalityCount: hideNumberResolver(true),
         };
         perIndexTierAccessMiddleware[`${prefix}_RegularAccessHistogramForString`] = {
           histogram: hideNumberResolver(false),
           asTextHistogram: hideNumberResolver(false),
+          _totalCount: hideNumberResolver(true),
+          _cardinalityCount: hideNumberResolver(true),
         };
       });
   } else {
     perIndexTierAccessMiddleware.RegularAccessHistogramForNumber = {
       histogram: hideNumberResolver(false),
       asTextHistogram: hideNumberResolver(false),
+      _totalCount: hideNumberResolver(true),
+      _cardinalityCount: hideNumberResolver(true),
     };
     perIndexTierAccessMiddleware.RegularAccessHistogramForString = {
       histogram: hideNumberResolver(false),
       asTextHistogram: hideNumberResolver(false),
+      _totalCount: hideNumberResolver(true),
+      _cardinalityCount: hideNumberResolver(true),
     };
   }
 }
