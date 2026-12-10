@@ -293,7 +293,7 @@ const getESSearchFilterFragment = (esInstance, esIndex, fields, keyword) => {
  *                this function transfers and returns this auth filter as default
  * @param objPath - passed when a nested filter is in the filter path
  */
-const getFilterObj = (
+const buildFilterObj = (
   esInstance,
   esIndex,
   graphqlFilterObj,
@@ -307,7 +307,7 @@ const getFilterObj = (
     if (!defaultAuthFilter) {
       return null;
     }
-    return getFilterObj(esInstance, esIndex, defaultAuthFilter);
+    return buildFilterObj(esInstance, esIndex, defaultAuthFilter);
   }
   const topLevelOp = Object.keys(graphqlFilterObj)[0];
   let resultFilterObj = {};
@@ -319,7 +319,7 @@ const getFilterObj = (
     const filterRange = [];
     graphqlFilterObj[topLevelOp].forEach((filterItem) => {
       console.log('filterItem', filterItem);
-      const filterObj = getFilterObj(
+      const filterObj = buildFilterObj(
         esInstance,
         esIndex,
         filterItem,
@@ -395,13 +395,11 @@ const getFilterObj = (
       .reduce((o, k) => ({ ...o, [k]: graphqlFilterObj[topLevelOp][k] }), {});
     if (_.findKey(filterOpObj, aggsField) && !filterSelf) {
       // if `aggsField` is in the nested filter object AND `filterSelf` flag is false,
-      // should not filter the target field itself,
-      // instead, only apply an auth filter if exists. The auth field is on the
-      // root document, so inside a nested query the root filter covers it.
-      return objPath ? null : getFilterObj(esInstance, esIndex, defaultAuthFilter);
+      // should not filter the target field itself; getFilterObj adds the auth filter
+      return null;
     }
 
-    const nestedFilter = getFilterObj(
+    const nestedFilter = buildFilterObj(
       esInstance,
       esIndex,
       filterOpObj,
@@ -423,9 +421,9 @@ const getFilterObj = (
   } else {
     const field = Object.keys(graphqlFilterObj[topLevelOp])[0];
     if ((aggsField === field || field.includes(aggsField)) && !filterSelf) {
-      // if `filterSelf` flag is false, should not filter the target field itself,
-      // instead, only apply an auth filter if exists
-      return objPath ? null : getFilterObj(esInstance, esIndex, defaultAuthFilter);
+      // if `filterSelf` flag is false, should not filter the target field itself;
+      // getFilterObj adds the auth filter
+      return null;
     }
     const value = graphqlFilterObj[topLevelOp][field];
 
@@ -459,6 +457,35 @@ const getFilterObj = (
     }
   }
   return resultFilterObj;
+};
+
+// A facet that skips its own field's conditions (filterSelf: false) still needs
+// the caller's auth filter. It is required once at the root, so the skipped
+// condition can't be replaced inside an OR or a nested query.
+const getFilterObj = (
+  esInstance,
+  esIndex,
+  graphqlFilterObj,
+  aggsField = null,
+  filterSelf = true,
+  defaultAuthFilter = null,
+  objPath = null,
+) => {
+  const filterObj = buildFilterObj(
+    esInstance,
+    esIndex,
+    graphqlFilterObj,
+    aggsField,
+    filterSelf,
+    defaultAuthFilter,
+    objPath,
+  );
+  if (filterSelf || !defaultAuthFilter || !Object.keys(defaultAuthFilter).length
+    || !graphqlFilterObj || !Object.keys(graphqlFilterObj).length) {
+    return filterObj;
+  }
+  const authFilterObj = buildFilterObj(esInstance, esIndex, defaultAuthFilter);
+  return filterObj ? { bool: { must: [filterObj, authFilterObj] } } : authFilterObj;
 };
 
 export default getFilterObj;

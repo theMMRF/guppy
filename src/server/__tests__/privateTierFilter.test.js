@@ -90,6 +90,7 @@ test('namespaced queries, counts and facets only reach readable projects', async
       AND: [
         { IN: { auth_resource_path: [EMBARGOED] } },
         { nested: { path: 'diagnoses', AND: [{ IN: { 'diagnoses.primary_diagnosis': ['SMM'] } }] } },
+        { OR: [{ IN: { age_at_diagnosis: [60] } }, { IN: { case_id: ['c1'] } }] },
       ],
     },
   });
@@ -98,14 +99,16 @@ test('namespaced queries, counts and facets only reach readable projects', async
   expect(bodies.filter((b) => b.index === 'case_centric').length).toBeGreaterThanOrEqual(4);
   expect(bodies.filter((b) => b.index === 'gene_centric')).toHaveLength(1);
   bodies.forEach(({ body }) => expect(JSON.stringify(body.query)).toContain(AUTH_CLAUSE));
-  // auth_resource_path is on the root document; inside a nested query it matches nothing
-  const nestedQueries = [];
+  // A skipped facet condition must not become the auth filter inside a nested
+  // query (auth_resource_path is on the root document) or an OR (which widens it).
+  const inner = [];
   JSON.stringify(bodies.map((b) => b.body.query), (key, value) => {
-    if (key === 'nested') nestedQueries.push(value.query);
+    if (key === 'nested') inner.push(value.query);
+    if (key === 'should') inner.push(value);
     return value;
   });
-  expect(nestedQueries.length).toBeGreaterThan(0);
-  nestedQueries.forEach((q) => expect(JSON.stringify(q)).not.toContain('auth_resource_path'));
+  expect(inner.length).toBeGreaterThan(1);
+  inner.forEach((q) => expect(JSON.stringify(q)).not.toContain('auth_resource_path'));
 });
 
 test('download only returns readable projects', async () => {
