@@ -8,7 +8,7 @@ import CodedError from './utils/error';
 const downloadRouter = async (req, res, next) => {
   const {
     type, filter, sort, fields, accessibility,
-  } = req.body;
+  } = req.body || {}; // Express 5 leaves req.body undefined for non-JSON requests
 
   log.debug('[download] ', JSON.stringify(req.body, null, 4));
   try {
