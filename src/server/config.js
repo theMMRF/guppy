@@ -175,3 +175,9 @@ log.info(
 );
 
 export default config;
+
+// This MMRF image filters rows by the caller's projects; never start without it.
+if (config.tierAccessLevel !== 'private' || config.arboristEndpoint === 'mock'
+  || config.internalLocalTest) {
+  throw new Error('This image requires private access and real Arborist authorization');
+}
