@@ -396,8 +396,9 @@ const getFilterObj = (
     if (_.findKey(filterOpObj, aggsField) && !filterSelf) {
       // if `aggsField` is in the nested filter object AND `filterSelf` flag is false,
       // should not filter the target field itself,
-      // instead, only apply an auth filter if exists
-      return getFilterObj(esInstance, esIndex, defaultAuthFilter);
+      // instead, only apply an auth filter if exists. The auth field is on the
+      // root document, so inside a nested query the root filter covers it.
+      return objPath ? null : getFilterObj(esInstance, esIndex, defaultAuthFilter);
     }
 
     const nestedFilter = getFilterObj(
@@ -424,7 +425,7 @@ const getFilterObj = (
     if ((aggsField === field || field.includes(aggsField)) && !filterSelf) {
       // if `filterSelf` flag is false, should not filter the target field itself,
       // instead, only apply an auth filter if exists
-      return getFilterObj(esInstance, esIndex, defaultAuthFilter);
+      return objPath ? null : getFilterObj(esInstance, esIndex, defaultAuthFilter);
     }
     const value = graphqlFilterObj[topLevelOp][field];
 

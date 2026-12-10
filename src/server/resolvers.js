@@ -179,10 +179,12 @@ const cardinalityResolver = async (parent, args, context) => {
 };
 
 // Add a resolver for _totalCount that is nested-aware
-const totalCountResolver = async (parent) => {
+const totalCountResolver = async (parent, args, context) => {
   const {
-    field, filter, filterSelf, defaultAuthFilter, nestedPath, esInstance, esIndex, esType,
+    field, filter, filterSelf, nestedPath, accessibility, esInstance, esIndex, esType,
   } = parent;
+  const defaultAuthFilter = parent.defaultAuthFilter
+    || await context.authHelper.getDefaultFilter(accessibility);
 
   // Count the number of documents that have a value for the given field,
   // respecting nestedPath when provided.

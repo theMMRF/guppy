@@ -79,7 +79,7 @@ test('namespaced queries, counts and facets only reach readable projects', async
     CaseCentric__aggregation {
       case_centric(filter: $facets, filterSelf: false) {
         _totalCount
-        auth_resource_path { histogram { key count } }
+        auth_resource_path { _totalCount histogram { key count } }
         age_at_diagnosis { histogram { key count } }
         diagnoses { primary_diagnosis { histogram { key count } } }
       }
@@ -98,6 +98,14 @@ test('namespaced queries, counts and facets only reach readable projects', async
   expect(bodies.filter((b) => b.index === 'case_centric').length).toBeGreaterThanOrEqual(4);
   expect(bodies.filter((b) => b.index === 'gene_centric')).toHaveLength(1);
   bodies.forEach(({ body }) => expect(JSON.stringify(body.query)).toContain(AUTH_CLAUSE));
+  // auth_resource_path is on the root document; inside a nested query it matches nothing
+  const nestedQueries = [];
+  JSON.stringify(bodies.map((b) => b.body.query), (key, value) => {
+    if (key === 'nested') nestedQueries.push(value.query);
+    return value;
+  });
+  expect(nestedQueries.length).toBeGreaterThan(0);
+  nestedQueries.forEach((q) => expect(JSON.stringify(q)).not.toContain('auth_resource_path'));
 });
 
 test('download only returns readable projects', async () => {
