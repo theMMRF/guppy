@@ -137,9 +137,10 @@ const getFilterItemForString = (op, pField, value, path) => {
     case '!=':
     case 'excludes_any':
     case 'EXCLUDES_ANY':
+      // `!=` clients (e.g. the MMRF frontend) send a single value, not a list.
       return {
         bool: {
-          must_not: value.map((v) => ({
+          must_not: [].concat(value).map((v) => ({
             term: { [field]: v },
           })),
         },

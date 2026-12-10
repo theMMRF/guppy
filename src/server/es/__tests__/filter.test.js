@@ -126,6 +126,17 @@ describe('Transfer GraphQL filter to ES filter, filter unit', () => {
     });
   });
 
+  test('could transfer graphql filter to ES filter object, "!=" operator with a single value', async () => {
+    await esInstance.initialize();
+    const gqlFilter = { '!=': { gender: 'female' } };
+    const expectedESFilter = {
+      bool: {
+        must_not: [{ term: { gender: 'female' } }],
+      },
+    };
+    expect(getFilterObj(esInstance, esIndex, gqlFilter)).toEqual(expectedESFilter);
+  });
+
   test('could transfer graphql filter to ES filter object, "EXCLUDES_ALL" operator case insensitive', async () => {
     await esInstance.initialize();
 
