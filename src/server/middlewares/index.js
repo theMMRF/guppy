@@ -1,28 +1,26 @@
-import authMiddleware from './authMiddleware';
-import tierAccessMiddleware from './tierAccessMiddleware';
-import perIndexTierAccessMiddleware from './perIndexTierAccessMiddleware';
+import buildAuthMiddleware from './authMiddleware';
+import buildTierAccessMiddleware from './tierAccessMiddleware';
+import buildPerIndexTierAccessMiddleware from './perIndexTierAccessMiddleware';
 import config from '../config';
 import log from '../logger';
 
-const middlewares = [];
-
 // If a universal tierAccessLevel has not been applied in the manifest,
 // we apply ES-index-specific tiered access settings.
-switch (config.tierAccessLevel) {
-  case 'libre':
-    log.info('[Server] applying libre middleware across indices.');
-    break;
-  case 'regular':
-    log.info('[Server] applying regular middleware across indices.');
-    middlewares.push(tierAccessMiddleware);
-    break;
-  case 'private':
-    log.info('[Server] applying private middleware across indices.');
-    middlewares.push(authMiddleware);
-    break;
-  default:
-    log.info('[Server] applying index-scoped middleware.');
-    middlewares.push(perIndexTierAccessMiddleware);
-    break;
-}
-export default middlewares;
+log.info(`[Server] applying ${config.tierAccessLevel || 'index-scoped'} middleware across indices.`);
+
+// Middlewares for a schema serving the given indices. In namespace mode this
+// is called once per index, for that index's own schema.
+const getMiddlewares = (indices) => {
+  switch (config.tierAccessLevel) {
+    case 'libre':
+      return [];
+    case 'regular':
+      return [buildTierAccessMiddleware(indices)];
+    case 'private':
+      return [buildAuthMiddleware(indices)];
+    default:
+      return [buildPerIndexTierAccessMiddleware(indices)];
+  }
+};
+
+export default getMiddlewares;
