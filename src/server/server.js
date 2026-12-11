@@ -1,52 +1,19 @@
 import express from 'express';
-import { GraphQLError } from 'graphql';
 import cors from 'cors';
 import helmet from 'helmet';
 import depthLimit from 'graphql-depth-limit';
 import { ApolloServer } from '@apollo/server';
 import { expressMiddleware } from '@as-integrations/express5';
-import { applyMiddleware } from 'graphql-middleware';
 import bodyParser from 'body-parser';
-import { stitchSchemas } from '@graphql-tools/stitch';
-import { RenameTypes, RenameRootFields } from '@graphql-tools/wrap';
-import { makeExecutableSchema } from '@graphql-tools/schema';
 import esInstance from './es/index';
-import getResolver from './resolvers';
-import getSchema from './schema';
+import buildSchemaWithMiddleware from './buildSchema';
 import config from './config';
 import log from './logger';
-import middlewares from './middlewares';
 import headerParser from './utils/headerParser';
 import getAuthHelperInstance from './auth/authHelper';
 import downloadRouter from './download';
 import CodedError from './utils/error';
-import { prefixForIndex } from './utils/utils';
 import { statusRouter, versionRouter } from './endpoints';
-
-function buildIndexSchema({ typeDefs, resolvers }) {
-  return makeExecutableSchema({ typeDefs, resolvers });
-}
-
-// Create subschemas with transforms
-function buildSubschema(schema, prefix) {
-  const skipTypes = new Set(['Query', 'Mutation', 'Subscription', 'JSON', 'JSONObject', 'Date', 'DateTime', 'Accessibility', 'Format', 'BucketsForNestedStringAgg',
-    'BucketsForNestedNumberAgg', 'BucketsForNestedMissingFields', 'BucketsForNestedTermsFields', 'BucketsForString']);
-
-  return {
-    schema,
-    transforms: [
-      new RenameTypes((name) => (skipTypes.has(name) ? name : `${prefix}_${name}`)),
-      // Optional: namespace root fields
-      new RenameRootFields((operation, name) => `${prefix}_${name}`),
-    ],
-  };
-}
-
-function stitchIndexSchemas(indexSchemas) {
-  return stitchSchemas({
-    subschemas: indexSchemas.map(({ schema, prefix }) => buildSubschema(schema, prefix)),
-  });
-}
 
 let server;
 const app = express();
@@ -59,29 +26,7 @@ app.use(['/graphql', '/download'], (req, res, next) => {
 app.use(bodyParser.json({ limit: '50mb' }));
 
 const startServer = async () => {
-  // build schema and resolvers by parsing elastic search fields and types,
-  let schemaWithMiddleware;
-  if (config.esConfig.useNamespace) {
-    const perIndex = config.esConfig.indices.map((cfg) => {
-      const singleIndexConfig = { ...config.esConfig, indices: [cfg] };
-      const typeDefs = getSchema(singleIndexConfig, esInstance);
-      const resolvers = getResolver(singleIndexConfig, esInstance);
-      const schema = buildIndexSchema({ typeDefs: `${typeDefs}`, resolvers });
-      const prefix = prefixForIndex(cfg);
-      return { schema, prefix };
-    });
-    const stitchedSchema = stitchIndexSchemas(perIndex);
-    schemaWithMiddleware = applyMiddleware(stitchedSchema, ...middlewares);
-  } else {
-    /* if non-namespaced */
-    const typeDefs = getSchema(config.esConfig, esInstance);
-    const resolvers = getResolver(config.esConfig, esInstance);
-    const schema = makeExecutableSchema({
-      typeDefs,
-      resolvers,
-    });
-    schemaWithMiddleware = applyMiddleware(schema, ...middlewares);
-  }
+  const schemaWithMiddleware = buildSchemaWithMiddleware();
   // create graphql server instance
   server = new ApolloServer({
     mocks: false,
@@ -99,18 +44,10 @@ const startServer = async () => {
     expressMiddleware(server, {
       context: async ({ req }) => {
         const jwt = headerParser.parseJWT(req);
-        try {
-          const authHelper = await getAuthHelperInstance(jwt);
-          return { authHelper };
-        } catch (err) {
-          const status = err instanceof CodedError ? err.code : 503;
-          throw new GraphQLError('Metadata authorization failed', {
-            extensions: {
-              code: { 401: 'UNAUTHENTICATED', 403: 'FORBIDDEN', 503: 'SERVICE_UNAVAILABLE' }[status],
-              http: { status },
-            },
-          });
-        }
+        const authHelper = await getAuthHelperInstance(jwt);
+        return {
+          authHelper,
+        };
       },
       // bind graphql server to express app at config.path
       path: config.path,

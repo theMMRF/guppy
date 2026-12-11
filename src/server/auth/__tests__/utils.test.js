@@ -34,6 +34,7 @@ describe('getRequestResourceListFromFilter', () => {
         }),
         {
           field: 'name',
+          queryPath: 'nested.field.name',
           filter: { term: { key: 'value' } },
           filterSelf: null,
           nestedPath: 'nested.field',
@@ -62,6 +63,7 @@ describe('getRequestResourceListFromFilter', () => {
         }),
         {
           field: 'simpleFieldName',
+          queryPath: 'simpleFieldName',
           filter: { term: { key: 'anotherValue' } },
           filterSelf: null,
           nestedPath: undefined,
@@ -90,6 +92,7 @@ describe('getRequestResourceListFromFilter', () => {
         }),
         {
           field: 'name',
+          queryPath: 'nested.field.name',
           filter: { term: { key: 'emptyValue' } },
           filterSelf: null,
           nestedPath: 'nested.field',

@@ -117,7 +117,11 @@ export const getRequestResourceListFromFilter = async (
   return textAggregation(
     { esInstance, esIndex, esType },
     {
-      field, filter, filterSelf, nestedPath,
+      field,
+      queryPath: config.esConfig.authFilterField,
+      filter,
+      filterSelf,
+      nestedPath,
     },
   ).then((res) => res.map((item) => item.key));
 };
