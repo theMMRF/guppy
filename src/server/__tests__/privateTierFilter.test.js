@@ -111,6 +111,43 @@ test('namespaced queries, counts and facets only reach readable projects', async
   inner.forEach((q) => expect(JSON.stringify(q)).not.toContain('auth_resource_path'));
 });
 
+// Upstream #331 added contains_any, contains_all, excludes_any and excludes_all.
+// None of them may widen what the caller can read, on rows, counts or facets.
+test('upstream filter operators keep the auth filter on every query', async () => {
+  const facets = {
+    OR: [
+      { contains_any: { auth_resource_path: [EMBARGOED] } },
+      { excludes_any: { auth_resource_path: [RELEASED] } },
+      { excludes_all: { auth_resource_path: [RELEASED, EMBARGOED] } },
+      { '!=': { auth_resource_path: RELEASED } },
+      { contains_all: { case_id: ['c1'] } },
+    ],
+  };
+  const result = await run(`query ($facets: JSON) {
+    CaseCentric_case_centric(filter: $facets) { case_id }
+    CaseCentric__aggregation {
+      raw: case_centric(filter: $facets) { _totalCount }
+      facet: case_centric(filter: $facets, filterSelf: false) {
+        _totalCount
+        auth_resource_path { _totalCount _cardinalityCount histogram { key count } }
+        case_id { _totalCount _cardinalityCount histogram { key count } }
+      }
+    }
+  }`, { facets });
+  (result.errors || []).forEach((e) => expect(e.message).toMatch(/^Cannot read properties of undefined/));
+  expect(bodies.length).toBeGreaterThanOrEqual(8);
+  bodies.forEach(({ body }) => {
+    expect(JSON.stringify(body.query)).toContain(AUTH_CLAUSE);
+    // the auth clause must be required, never one branch of an OR
+    const shoulds = [];
+    JSON.stringify(body.query, (key, value) => {
+      if (key === 'should') shoulds.push(value);
+      return value;
+    });
+    shoulds.forEach((s) => expect(JSON.stringify(s)).not.toContain(AUTH_CLAUSE));
+  });
+});
+
 test('download only returns readable projects', async () => {
   mockArborist();
   const req = { body: { type: 'case_centric', fields: ['case_id'] }, headers: { authorization: 'Bearer token' } };
