@@ -15,9 +15,13 @@ const authMWResolver = async (resolve, root, args, context, info) => {
   // asking arborist for auth resource list, and add to filter args
   const parsedFilter = args.filter;
   const appliedFilter = await authHelper.applyAccessibleFilter(parsedFilter);
+  // Private access never returns inaccessible rows. With `accessible`, a facet
+  // that skips its own field's filter (filterSelf: false) still keeps the
+  // auth filter when that field is the auth field.
   const newArgs = {
     ...args,
     filter: appliedFilter,
+    accessibility: 'accessible',
   };
   if (typeof newArgs.filter === 'undefined') {
     delete newArgs.filter;

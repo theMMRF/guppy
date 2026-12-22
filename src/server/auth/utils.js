@@ -106,7 +106,12 @@ export const getRequestResourceListFromFilter = async (
   filterSelf,
 ) => textAggregation(
   { esInstance, esIndex, esType },
-  { field: config.esConfig.authFilterField, filter, filterSelf },
+  {
+    field: config.esConfig.authFilterField,
+    queryPath: config.esConfig.authFilterField,
+    filter,
+    filterSelf,
+  },
 ).then((res) => (res.map((item) => item.key)));
 
 export const buildFilterWithResourceList = (resourceList = []) => {
