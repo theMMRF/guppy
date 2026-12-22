@@ -3,7 +3,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import depthLimit from 'graphql-depth-limit';
 import { ApolloServer } from '@apollo/server';
-import { expressMiddleware } from '@as-integrations/express4';
+import { expressMiddleware } from '@as-integrations/express5';
 import bodyParser from 'body-parser';
 import esInstance from './es/index';
 import buildSchemaWithMiddleware from './buildSchema';
@@ -31,6 +31,7 @@ const startServer = async () => {
   server = new ApolloServer({
     mocks: false,
     schema: schemaWithMiddleware,
+    introspection: true,
     validationRules: [depthLimit(10)],
     allowBatchedHttpRequests: true,
   });
